@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Beacon POS print bridge.
 
-Polls the Beacon order Worker for POS orders and prints locally:
-  front   -> customer receipt
-  kitchen -> kitchen ticket
+Polls the Beacon order Worker for POS and online orders and prints locally:
+  front   -> customer receipt (POS orders only)
+  kitchen -> kitchen ticket (POS and online orders)
   bar     -> bar ticket, only when the order has drink items
 
-Only orders with source == "pos" print. Online (/pay) orders have no
-source field and are ignored, so this bridge cannot double-print an
-online order. On the very first successful poll, every order already
+POS orders (source == "pos") print a receipt, kitchen ticket and (for
+drinks) a bar ticket. Online (/pay) orders (source == "online", or no
+source field on orders saved before the Worker set it) print a kitchen
+ticket and (for drinks) a bar ticket, as a backup to the KDS screen —
+if the KDS misses the order, the kitchen still gets the paper ticket.
+Online orders never print a front receipt (the customer already paid).
+On the very first successful poll, every order already
 in the Worker is recorded as a baseline and nothing prints; that is
 what keeps old/test orders (including #999) off the printers.
 
@@ -315,6 +319,10 @@ def station_doc(order, station):
         {"t": "text", "s": f"{type_label(order)}  {order.get('customerName') or ''}"},
         {"t": "text", "s": print_when(order)},
     ]
+    if order.get("source") != "pos":
+        pickup = order.get("pickupTime") if isinstance(order.get("pickupTime"), str) else ""
+        doc.append({"t": "text", "s": f"ONLINE ORDER - Pickup {pickup}" if pickup else "ONLINE ORDER",
+                    "align": "center", "bold": True})
     if employee:
         doc.append({"t": "text", "s": "Server: " + employee})
     doc.append({"t": "text", "s": divider()})
@@ -325,9 +333,15 @@ def station_doc(order, station):
 
 
 def required_stations(order):
-    stations = ["front", "kitchen"]
-    if any(isinstance(it, dict) and it.get("category") == "drink"
-           for it in order.get("items") or []):
+    has_drinks = any(isinstance(it, dict) and it.get("category") == "drink"
+                      for it in order.get("items") or [])
+    if order.get("source") == "pos":
+        stations = ["front", "kitchen"]
+    else:
+        # Online orders: kitchen ticket (and bar for drinks) as a backup
+        # to the KDS screen. No front receipt — the customer already paid.
+        stations = ["kitchen"]
+    if has_drinks:
         stations.append("bar")
     return stations
 
@@ -574,8 +588,8 @@ class Bridge:
                 self._record_ignored(order, "always-ignored-test-order")
                 summary["ignored"] += 1
                 continue
-            if order.get("source") != "pos":
-                self._record_ignored(order, "not-a-pos-order")
+            if order.get("source") not in ("pos", "online", None):
+                self._record_ignored(order, "unknown-source")
                 summary["ignored"] += 1
                 continue
             created = parse_time(order)
