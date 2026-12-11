@@ -1,0 +1,98 @@
+{
+ "orders": [
+  {
+   "orderId": "pos-101-1796758140000",
+   "number": 101,
+   "source": "pos",
+   "type": "dine-in",
+   "customerName": "Table 4",
+   "employee": "Bernie",
+   "items": [
+    {
+     "name": "Pepperoni Pizza",
+     "size": "16\u2033",
+     "qty": 1,
+     "priceCents": 2195,
+     "category": "pizza",
+     "detail": "Whole: Pepperoni. Right: Mushrooms",
+     "mods": [
+      {
+       "name": "Pepperoni",
+       "priceCents": 0
+      },
+      {
+       "name": "Mushrooms",
+       "priceCents": 45
+      }
+     ],
+     "notes": ""
+    },
+    {
+     "name": "Coors Light",
+     "size": "Pint",
+     "qty": 2,
+     "priceCents": 550,
+     "category": "drink",
+     "detail": "",
+     "mods": [],
+     "notes": ""
+    }
+   ],
+   "subtotalCents": 3295,
+   "discountCents": 0,
+   "payMethod": "card",
+   "taxCents": 198,
+   "totalCents": 3493,
+   "amountCents": 3493,
+   "paid": false,
+   "createdAt": "2026-12-08T19:29:00Z"
+  },
+  {
+   "orderId": "web-device-102",
+   "number": 102,
+   "type": "dine-in",
+   "customerName": "Table 4",
+   "employee": "Bernie",
+   "items": [
+    {
+     "name": "Pepperoni Pizza",
+     "size": "16\u2033",
+     "qty": 1,
+     "priceCents": 2195,
+     "category": "pizza",
+     "detail": "Whole: Pepperoni. Right: Mushrooms",
+     "mods": [
+      {
+       "name": "Pepperoni",
+       "priceCents": 0
+      },
+      {
+       "name": "Mushrooms",
+       "priceCents": 45
+      }
+     ],
+     "notes": ""
+    },
+    {
+     "name": "Coors Light",
+     "size": "Pint",
+     "qty": 2,
+     "priceCents": 550,
+     "category": "drink",
+     "detail": "",
+     "mods": [],
+     "notes": ""
+    }
+   ],
+   "subtotalCents": 3295,
+   "discountCents": 0,
+   "payMethod": "card",
+   "taxCents": 198,
+   "totalCents": 3493,
+   "amountCents": 3493,
+   "paid": false,
+   "createdAt": "2026-12-08T19:29:00Z",
+   "paymentId": "pay_test"
+  }
+ ]
+}

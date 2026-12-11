@@ -1,0 +1,22 @@
+[Unit]
+Description=Beacon POS print bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=beacon-bridge
+Group=beacon-bridge
+WorkingDirectory=/opt/beacon-print-bridge
+ExecStart=/usr/bin/python3 /opt/beacon-print-bridge/bridge.py --config /etc/beacon-print-bridge/config.json
+Restart=always
+RestartSec=5
+StateDirectory=beacon-print-bridge
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/beacon-print-bridge
+
+[Install]
+WantedBy=multi-user.target
