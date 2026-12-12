@@ -377,7 +377,7 @@ def test_doc(station):
 
 def doc_to_line_mode(doc):
     out = bytearray(b"\x1b@")  # ESC @ init
-    cur_align, cur_bold, cur_w, cur_h, cur_red = "left", False, 1, 1, False
+    cur_align, cur_bold, cur_wide, cur_tall, cur_red = "left", False, False, False, False
     for op in doc:
         kind = op.get("t")
         if kind == "raw":
@@ -385,12 +385,18 @@ def doc_to_line_mode(doc):
             # the printer (ESC @) inside the raw bytes; tracked state
             # returns to defaults so later ops re-emit what they need.
             out += op.get("b") or b""
-            cur_align, cur_bold, cur_w, cur_h, cur_red = "left", False, 1, 1, False
+            cur_align, cur_bold, cur_wide, cur_tall, cur_red = "left", False, False, False, False
             continue
         if kind == "cut":
             if cur_red:
                 out += b"\x1b5"  # back to black before cut (ESC 5)
                 cur_red = False
+            if cur_wide:
+                out += b"\x1bW\x00"
+                cur_wide = False
+            if cur_tall:
+                out += b"\x1bh\x00"
+                cur_tall = False
             out += b"\x1bd\x03"  # ESC d 3 partial cut / feed on tear-bar models
             continue
         if kind == "blank":
@@ -408,7 +414,7 @@ def doc_to_line_mode(doc):
                 out += b"\x00" * pad_left + row + b"\x00" * pad_right
             out += b"\x1b*rB"  # exit raster mode
             out += b"\x1b@"    # reset text state
-            cur_align, cur_bold, cur_w, cur_h, cur_red = "left", False, 1, 1, False
+            cur_align, cur_bold, cur_wide, cur_tall, cur_red = "left", False, False, False, False
             continue
         align = op.get("align") or "left"
         if align != cur_align:
@@ -419,15 +425,22 @@ def doc_to_line_mode(doc):
         if bold != cur_bold:
             cur_bold = bold
             out += b"\x1bE" if bold else b"\x1bF"
-        # Character expansion ESC i w h. "size" sets both; "w"/"h" override
-        # one axis (h=2 alone gives tall, readable kitchen text without
-        # halving the characters per line).
+        # Character expansion on Star dot-impact (SP700 kitchen):
+        # ESC W 1/0 = double-wide on/off, ESC h 1/0 = double-tall
+        # on/off; combined they give double-wide + double-tall (how
+        # Square prints its big kitchen ticket). ESC i expansion is
+        # thermal-only and does nothing on the SP700. "size" >= 2
+        # means both; "w"/"h" >= 2 select one axis (h alone gives
+        # tall text without halving characters per line).
         size = int(op.get("size") or 1)
-        w = int(op.get("w") or size)
-        h = int(op.get("h") or size)
-        if (w, h) != (cur_w, cur_h):
-            cur_w, cur_h = w, h
-            out += bytes((0x1B, 0x69, w, h))
+        wide = int(op.get("w") or size) >= 2
+        tall = int(op.get("h") or size) >= 2
+        if wide != cur_wide:
+            cur_wide = wide
+            out += b"\x1bW\x01" if wide else b"\x1bW\x00"
+        if tall != cur_tall:
+            cur_tall = tall
+            out += b"\x1bh\x01" if tall else b"\x1bh\x00"
         # Two-color ribbon (SP700 kitchen, Star Line Mode):
         # ESC 4 = red, ESC 5 = black. (ESC r is ESC/POS and garbles
         # this printer in Star Line Mode.)
