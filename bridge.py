@@ -197,15 +197,20 @@ def item_detail(item):
 
 
 def plain_item_lines(item):
+    # Kitchen/bar ticket lines: item name tall + bold; modifiers/sides
+    # (detail) and special notes tall + red so the kitchen can't miss
+    # them on the two-color SP700 ribbon.
     lines = []
     size = " " + str(item["size"]) if item.get("size") else ""
     name = f"{item.get('qty', 1)}x {item.get('name', 'Item')}{size}"
-    lines.extend({"t": "text", "s": line} for line in wrap_lines(name))
+    lines.extend({"t": "text", "s": line, "h": 2, "bold": True}
+                 for line in wrap_lines(name))
     detail = item_detail(item)
     if detail:
-        lines.extend({"t": "text", "s": line} for line in wrap_lines(detail, 3))
+        lines.extend({"t": "text", "s": line, "h": 2, "color": "red"}
+                     for line in wrap_lines(detail, 3))
     if item.get("notes"):
-        lines.extend({"t": "text", "s": line}
+        lines.extend({"t": "text", "s": line, "h": 2, "color": "red", "bold": True}
                      for line in wrap_lines("Note: " + str(item["notes"]), 3))
     return lines
 
@@ -311,18 +316,21 @@ def station_doc(order, station):
     if station == "bar":
         items = [it for it in items if isinstance(it, dict) and it.get("category") == "drink"]
     employee = order.get("employee") if isinstance(order.get("employee"), str) else ""
+    phone = order.get("customerPhone") if isinstance(order.get("customerPhone"), str) else ""
     doc = [
         {"t": "text", "s": f"ORDER #{order.get('number', '')}",
          "align": "center", "bold": True, "size": 2},
         {"t": "text", "s": "*** KITCHEN ***" if station == "kitchen" else "*** BAR ***",
          "align": "center", "bold": True},
         {"t": "text", "s": f"{type_label(order)}  {order.get('customerName') or ''}"},
-        {"t": "text", "s": print_when(order)},
     ]
+    if phone:
+        doc.append({"t": "text", "s": f"Phone: {phone}"})
+    doc.append({"t": "text", "s": print_when(order)})
     if order.get("source") != "pos":
         pickup = order.get("pickupTime") if isinstance(order.get("pickupTime"), str) else ""
         doc.append({"t": "text", "s": f"ONLINE ORDER - Pickup {pickup}" if pickup else "ONLINE ORDER",
-                    "align": "center", "bold": True})
+                    "align": "center", "bold": True, "h": 2, "color": "red"})
     if employee:
         doc.append({"t": "text", "s": "Server: " + employee})
     doc.append({"t": "text", "s": divider()})
@@ -364,10 +372,13 @@ def test_doc(station):
 
 def doc_to_line_mode(doc):
     out = bytearray(b"\x1b@")  # ESC @ init
-    cur_align, cur_bold, cur_size = "left", False, 1
+    cur_align, cur_bold, cur_w, cur_h, cur_red = "left", False, 1, 1, False
     for op in doc:
         kind = op.get("t")
         if kind == "cut":
+            if cur_red:
+                out += b"\x1br\x00"  # back to black before cut
+                cur_red = False
             out += b"\x1bd\x03"  # ESC d 3 partial cut / feed on tear-bar models
             continue
         if kind == "blank":
@@ -385,7 +396,7 @@ def doc_to_line_mode(doc):
                 out += b"\x00" * pad_left + row + b"\x00" * pad_right
             out += b"\x1b*rB"  # exit raster mode
             out += b"\x1b@"    # reset text state
-            cur_align, cur_bold, cur_size = "left", False, 1
+            cur_align, cur_bold, cur_w, cur_h, cur_red = "left", False, 1, 1, False
             continue
         align = op.get("align") or "left"
         if align != cur_align:
@@ -396,10 +407,20 @@ def doc_to_line_mode(doc):
         if bold != cur_bold:
             cur_bold = bold
             out += b"\x1bE" if bold else b"\x1bF"
+        # Character expansion ESC i w h. "size" sets both; "w"/"h" override
+        # one axis (h=2 alone gives tall, readable kitchen text without
+        # halving the characters per line).
         size = int(op.get("size") or 1)
-        if size != cur_size:
-            cur_size = size
-            out += bytes((0x1B, 0x69, size, size))
+        w = int(op.get("w") or size)
+        h = int(op.get("h") or size)
+        if (w, h) != (cur_w, cur_h):
+            cur_w, cur_h = w, h
+            out += bytes((0x1B, 0x69, w, h))
+        # Two-color ribbon (SP700 kitchen): ESC r 1 = red, ESC r 0 = black.
+        red = op.get("color") == "red"
+        if red != cur_red:
+            cur_red = red
+            out += b"\x1br\x01" if red else b"\x1br\x00"
         out += to_ascii(op.get("s") or "").encode("ascii", "replace") + b"\n"
     return bytes(out)
 
@@ -703,6 +724,9 @@ def main(argv=None):
                         help="TCP-connect to each printer (sends no print data)")
     parser.add_argument("--test-print", choices=[*STATIONS, "all"],
                         help="send a safe test page to one printer, or all")
+    parser.add_argument("--sample-ticket", action="store_true",
+                        help="print a sample online-order kitchen ticket "
+                             "(shows red modifiers / larger font) to the kitchen")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO,
@@ -731,6 +755,31 @@ def main(argv=None):
             else:
                 send_to_printer(cfg, station, doc_to_line_mode(test_doc(station)))
                 print(f"{station}: test page sent")
+        return 0
+
+    if args.sample_ticket:
+        sample = {
+            "number": 999, "source": "online", "type": "pickup",
+            "customerName": "Sample Customer",
+            "customerPhone": "+1 208-555-1234",
+            "pickupTime": "Today at 8:00 PM",
+            "createdAt": iso(utc_now()),
+            "items": [
+                {"name": "Classic Pepperoni", "size": "12\u2033", "qty": 1,
+                 "priceCents": 2056, "detail": "Side sauce: Ranch \u00d72",
+                 "mods": [{"name": "Ranch", "priceCents": 104}],
+                 "notes": "extra crispy", "category": "pizza"},
+                {"name": "Caesar Salad", "size": "", "qty": 1,
+                 "priceCents": 1099, "detail": "No croutons",
+                 "mods": [], "notes": "", "category": "salad"},
+            ],
+        }
+        doc = station_doc(sample, "kitchen")
+        if args.dry_run:
+            print(doc_to_text(doc), end="")
+        else:
+            send_to_printer(cfg, "kitchen", doc_to_line_mode(doc))
+            print("kitchen: sample ticket sent")
         return 0
 
     store = StateStore(cfg["state_path"])
