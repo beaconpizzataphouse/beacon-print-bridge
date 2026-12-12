@@ -574,13 +574,15 @@ def doc_to_raster(doc):
                                 if 0 <= x < width_dots:
                                     row[x >> 3] |= 1 << (7 - (x & 7))
                 rows.append(row)
-    blank_rows(60)  # feed clear of the cutter
     out = bytearray(b"\x1b*rA")  # enter raster mode
     for row in rows:
         out += bytes((0x62, RASTER_FULL_BYTES & 0xFF, RASTER_FULL_BYTES >> 8))
         out += row
-    out += b"\x1b*rB"   # quit raster mode (prints the picture)
-    out += b"\x1bd\x03"  # partial cut
+    # Graphic Mode ignores ESC d cut. Feed + partial cut is the
+    # raster FF mode (default 13: form feed, cut feed, partial
+    # cut), executed by ESC FF NUL before quitting raster mode.
+    out += b"\x1b\x0c\x00"  # ESC FF NUL: feed and partial cut
+    out += b"\x1b*rB"        # quit raster mode
     return bytes(out)
 
 
@@ -697,6 +699,24 @@ def send_to_printer(cfg, station, data):
                                   timeout=cfg["printer_timeout_seconds"]) as sock:
         sock.settimeout(cfg["printer_timeout_seconds"])
         sock.sendall(data)
+        if len(data) > 4096:
+            # Raster jobs (front TSP100III): closing the socket
+            # while the printer is still printing discards the
+            # rest of the job -- the first test page printed two
+            # lines and fed the remainder blank. Hold the
+            # connection open, draining status bytes, until the
+            # printer has had time to finish.
+            hold = min(15.0, 2.0 + len(data) / 15000.0)
+            deadline = time.monotonic() + hold
+            sock.settimeout(0.25)
+            while time.monotonic() < deadline:
+                try:
+                    if not sock.recv(4096):
+                        break
+                except (socket.timeout, TimeoutError):
+                    continue
+                except OSError:
+                    break
         try:
             sock.shutdown(socket.SHUT_WR)
         except OSError:

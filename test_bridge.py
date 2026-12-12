@@ -200,7 +200,7 @@ class BridgeTests(unittest.TestCase):
         data = bridge.encode_for_station(
             "front", bridge.receipt_doc(pos_order()))
         self.assertTrue(data.startswith(b"\x1b*rA"))
-        self.assertTrue(data.endswith(b"\x1b*rB\x1bd\x03"))
+        self.assertTrue(data.endswith(b"\x1b\x0c\x00\x1b*rB"))
         self.assertNotIn(b"Beacon Pizza", data)  # no raw text
         kitchen = bridge.encode_for_station(
             "kitchen", bridge.test_doc("kitchen"))
