@@ -380,6 +380,13 @@ def doc_to_line_mode(doc):
     cur_align, cur_bold, cur_w, cur_h, cur_red = "left", False, 1, 1, False
     for op in doc:
         kind = op.get("t")
+        if kind == "raw":
+            # Verbatim bytes (font-command diagnostics). Caller resets
+            # the printer (ESC @) inside the raw bytes; tracked state
+            # returns to defaults so later ops re-emit what they need.
+            out += op.get("b") or b""
+            cur_align, cur_bold, cur_w, cur_h, cur_red = "left", False, 1, 1, False
+            continue
         if kind == "cut":
             if cur_red:
                 out += b"\x1b5"  # back to black before cut (ESC 5)
@@ -734,6 +741,8 @@ def main(argv=None):
     parser.add_argument("--sample-ticket", action="store_true",
                         help="print a sample online-order kitchen ticket "
                              "(shows red modifiers / larger font) to the kitchen")
+    parser.add_argument("--font-test", action="store_true",
+                        help="print font-enlargement diagnostic lines to the kitchen")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO,
@@ -787,6 +796,35 @@ def main(argv=None):
         else:
             send_to_printer(cfg, "kitchen", doc_to_line_mode(doc))
             print("kitchen: sample ticket sent")
+        return 0
+
+    if args.font_test:
+        # One line per enlargement method, ESC @ reset after each, so a
+        # single print shows which command actually enlarges text on
+        # this printer. Labels name the method.
+        tests = [
+            (b"", "NORMAL baseline 123"),
+            (b"\x1bi\x02\x02", "ESCi22 double 123"),
+            (b"\x1bi\x01\x01", "ESCi11 test 123"),
+            (b"\x1bi\x05\x05", "ESCi55 big 123"),
+            (b"\x1b!\x30", "ESCbang48 dbl 123"),
+            (b"\x1b!\x38", "ESCbang56 dblB 123"),
+            (b"\x1d!\x11", "GSbang11 dbl 123"),
+            (b"\x1d!\x22", "GSbang22 trp 123"),
+        ]
+        doc = [{"t": "text", "s": "FONT TEST - which line is BIG?",
+                "align": "center", "bold": True},
+               {"t": "text", "s": divider()}]
+        for cmd, label in tests:
+            doc.append({"t": "raw",
+                        "b": cmd + label.encode("ascii") + b"\n\x1b@"})
+        doc.extend([{"t": "text", "s": divider()},
+                    {"t": "blank", "n": 2}, {"t": "cut"}])
+        if args.dry_run:
+            print(doc_to_text(doc), end="")
+        else:
+            send_to_printer(cfg, "kitchen", doc_to_line_mode(doc))
+            print("kitchen: font test sent")
         return 0
 
     store = StateStore(cfg["state_path"])
