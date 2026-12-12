@@ -194,6 +194,18 @@ class BridgeTests(unittest.TestCase):
                                         timeout=self.cfg["printer_timeout_seconds"])
         fake.sendall.assert_called_once_with(b"hello")
 
+    def test_front_receipt_is_raster_only(self):
+        # Front TSP100III discards text commands; whole receipt must
+        # go out as one raster picture.
+        data = bridge.encode_for_station(
+            "front", bridge.receipt_doc(pos_order()))
+        self.assertTrue(data.startswith(b"\x1b*rA"))
+        self.assertTrue(data.endswith(b"\x1b*rB\x1bd\x03"))
+        self.assertNotIn(b"Beacon Pizza", data)  # no raw text
+        kitchen = bridge.encode_for_station(
+            "kitchen", bridge.test_doc("kitchen"))
+        self.assertIn(b"TEST PAGE", kitchen)  # kitchen stays text
+
     def test_config_defaults_and_override(self):
         self.assertEqual(self.cfg["printers"]["front"]["host"], "10.0.1.203")
         self.assertEqual(self.cfg["printers"]["kitchen"]["host"], "10.0.1.202")

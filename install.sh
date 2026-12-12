@@ -21,6 +21,7 @@ install -d -m 0755 "$APP_DIR" "$CONFIG_DIR"
 install -d -m 0750 -o beacon-bridge -g beacon-bridge "$STATE_DIR"
 install -m 0644 "$SRC_DIR/bridge.py" "$APP_DIR/bridge.py"
 install -m 0644 "$SRC_DIR/logo_bitmap.py" "$APP_DIR/logo_bitmap.py"
+install -m 0644 "$SRC_DIR/font_bitmap.py" "$APP_DIR/font_bitmap.py"
 
 if [ -f "$CONFIG_DIR/config.json" ]; then
   echo "Keeping existing $CONFIG_DIR/config.json"

@@ -36,14 +36,17 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 try:
     from logo_bitmap import LOGO_BITMAP_B64, LOGO_HEIGHT, LOGO_ROW_BYTES, LOGO_WIDTH
+    from font_bitmap import FONT_B64, FONT_BOLD_B64, FONT_CELL_W, FONT_CELL_H
 except ImportError:  # when imported as part of a package in tests
     from .logo_bitmap import LOGO_BITMAP_B64, LOGO_HEIGHT, LOGO_ROW_BYTES, LOGO_WIDTH
+    from .font_bitmap import FONT_B64, FONT_BOLD_B64, FONT_CELL_W, FONT_CELL_H
 
 LOG = logging.getLogger("beacon-print-bridge")
 LINE_WIDTH = 42
@@ -494,6 +497,101 @@ def doc_to_line_mode(doc):
     return bytes(out)
 
 
+_FONT_CACHE = {}
+
+
+def _font_data(bold):
+    key = bool(bold)
+    if key not in _FONT_CACHE:
+        b64 = FONT_BOLD_B64 if key else FONT_B64
+        _FONT_CACHE[key] = zlib.decompress(base64.b64decode(b64))
+    return _FONT_CACHE[key]
+
+
+def doc_to_raster(doc):
+    """Render a doc as a picture for the front Star TSP100III.
+
+    That printer is raster-only (STAR Graphic Mode, 576 dots wide):
+    it silently discards text commands, which is why the front
+    printer swallowed every Pi job while kitchen/bar printed.
+    The whole receipt goes out as one raster image using the
+    embedded bitmap font (font_bitmap.py), then a cut.
+    """
+    width_dots = RASTER_FULL_BYTES * 8
+    margin = (width_dots - LINE_WIDTH * FONT_CELL_W) // 2
+    rows = []
+
+    def blank_rows(n):
+        for _ in range(n):
+            rows.append(bytearray(RASTER_FULL_BYTES))
+
+    for op in doc:
+        kind = op.get("t")
+        if kind == "blank":
+            blank_rows(FONT_CELL_H * max(1, int(op.get("n") or 1)))
+            continue
+        if kind == "raster":  # logo bitmap, centered
+            bitmap = base64.b64decode(LOGO_BITMAP_B64)
+            pad_left = max(0, (RASTER_FULL_BYTES - LOGO_ROW_BYTES) // 2)
+            for y in range(LOGO_HEIGHT):
+                row = bytearray(RASTER_FULL_BYTES)
+                src = bitmap[y * LOGO_ROW_BYTES:(y + 1) * LOGO_ROW_BYTES]
+                row[pad_left:pad_left + len(src)] = src
+                rows.append(row)
+            continue
+        if kind != "text":
+            continue  # cut/raw: handled at the end / not used on front
+        text = to_ascii(op.get("s") or "")
+        size = int(op.get("size") or 1)
+        sx = 2 if int(op.get("w") or size) >= 2 else 1
+        sy = 2 if int(op.get("h") or size) >= 2 else 1
+        font = _font_data(op.get("bold"))
+        text_w = len(text) * FONT_CELL_W * sx
+        align = op.get("align") or "left"
+        if align == "center":
+            x0 = max(0, (width_dots - text_w) // 2)
+        elif align == "right":
+            x0 = max(0, width_dots - margin - text_w)
+        else:
+            x0 = margin
+        glyph_bytes = FONT_CELL_H * 2  # 2 bytes per glyph row
+        for gy in range(FONT_CELL_H):
+            for _ in range(sy):
+                row = bytearray(RASTER_FULL_BYTES)
+                for cx, ch in enumerate(text):
+                    code = ord(ch)
+                    if code < 32 or code > 126:
+                        code = 63  # '?'
+                    off = (code - 32) * glyph_bytes + gy * 2
+                    bits = (font[off] << 8) | font[off + 1]
+                    if not bits:
+                        continue
+                    base_x = x0 + cx * FONT_CELL_W * sx
+                    for gx in range(FONT_CELL_W):
+                        if bits & (1 << (15 - gx)):
+                            for dx in range(sx):
+                                x = base_x + gx * sx + dx
+                                if 0 <= x < width_dots:
+                                    row[x >> 3] |= 1 << (7 - (x & 7))
+                rows.append(row)
+    blank_rows(60)  # feed clear of the cutter
+    out = bytearray(b"\x1b*rA")  # enter raster mode
+    for row in rows:
+        out += bytes((0x62, RASTER_FULL_BYTES & 0xFF, RASTER_FULL_BYTES >> 8))
+        out += row
+    out += b"\x1b*rB"   # quit raster mode (prints the picture)
+    out += b"\x1bd\x03"  # partial cut
+    return bytes(out)
+
+
+def encode_for_station(station, doc):
+    # Front TSP100III is raster-only; kitchen SP700 and bar
+    # mC-Print3 take Star Line Mode text.
+    if station == "front":
+        return doc_to_raster(doc)
+    return doc_to_line_mode(doc)
+
+
 def doc_to_text(doc):
     lines = []
     for op in doc:
@@ -741,7 +839,7 @@ class Bridge:
                         print(f"--- DRY RUN {station} order #{order.get('number')} ---")
                         print(doc_to_text(doc), end="")
                     else:
-                        self.send_fn(self.cfg, station, doc_to_line_mode(doc))
+                        self.send_fn(self.cfg, station, encode_for_station(station, doc))
                 except Exception as exc:  # printer offline, bad IP, timeout...
                     job["attempts"] = int(job.get("attempts") or 0) + 1
                     delay = min(
@@ -824,7 +922,7 @@ def main(argv=None):
             if args.dry_run:
                 print(doc_to_text(test_doc(station)), end="")
             else:
-                send_to_printer(cfg, station, doc_to_line_mode(test_doc(station)))
+                send_to_printer(cfg, station, encode_for_station(station, test_doc(station)))
                 print(f"{station}: test page sent")
         return 0
 
