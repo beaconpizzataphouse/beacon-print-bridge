@@ -377,7 +377,7 @@ def doc_to_line_mode(doc):
         kind = op.get("t")
         if kind == "cut":
             if cur_red:
-                out += b"\x1br\x00"  # back to black before cut
+                out += b"\x1b5"  # back to black before cut (ESC 5)
                 cur_red = False
             out += b"\x1bd\x03"  # ESC d 3 partial cut / feed on tear-bar models
             continue
@@ -416,11 +416,13 @@ def doc_to_line_mode(doc):
         if (w, h) != (cur_w, cur_h):
             cur_w, cur_h = w, h
             out += bytes((0x1B, 0x69, w, h))
-        # Two-color ribbon (SP700 kitchen): ESC r 1 = red, ESC r 0 = black.
+        # Two-color ribbon (SP700 kitchen, Star Line Mode):
+        # ESC 4 = red, ESC 5 = black. (ESC r is ESC/POS and garbles
+        # this printer in Star Line Mode.)
         red = op.get("color") == "red"
         if red != cur_red:
             cur_red = red
-            out += b"\x1br\x01" if red else b"\x1br\x00"
+            out += b"\x1b4" if red else b"\x1b5"
         out += to_ascii(op.get("s") or "").encode("ascii", "replace") + b"\n"
     return bytes(out)
 
