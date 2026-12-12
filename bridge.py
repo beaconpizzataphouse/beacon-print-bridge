@@ -134,8 +134,8 @@ def lr(left, right):
     return left + " " * (LINE_WIDTH - len(left) - len(right)) + right
 
 
-def wrap_lines(text, indent=0):
-    avail = LINE_WIDTH - indent
+def wrap_lines(text, indent=0, width=LINE_WIDTH):
+    avail = width - indent
     lines, cur = [], ""
     for word in str(text or "").split():
         while len(word) > avail:
@@ -196,22 +196,25 @@ def item_detail(item):
     return "+ " + ", ".join(names) if names else ""
 
 
-def plain_item_lines(item):
-    # Kitchen/bar ticket lines: item name tall + bold; modifiers/sides
-    # (detail) and special notes tall + red so the kitchen can't miss
-    # them on the two-color SP700 ribbon.
+def plain_item_lines(item, station="kitchen"):
+    # Kitchen/bar ticket lines, large print for readability across the
+    # kitchen: item name double-size bold; modifiers/sides (detail) and
+    # special notes double-size and red (kitchen two-color ribbon only)
+    # so the crew can't miss them. Double-width halves the columns, so
+    # wrap at 21.
+    red = "red" if station == "kitchen" else None
     lines = []
     size = " " + str(item["size"]) if item.get("size") else ""
     name = f"{item.get('qty', 1)}x {item.get('name', 'Item')}{size}"
-    lines.extend({"t": "text", "s": line, "h": 2, "bold": True}
-                 for line in wrap_lines(name))
+    lines.extend({"t": "text", "s": line, "size": 2, "bold": True}
+                 for line in wrap_lines(name, 0, 21))
     detail = item_detail(item)
     if detail:
-        lines.extend({"t": "text", "s": line, "h": 2, "color": "red"}
-                     for line in wrap_lines(detail, 3))
+        lines.extend({"t": "text", "s": line, "size": 2, "color": red}
+                     for line in wrap_lines(detail, 1, 21))
     if item.get("notes"):
-        lines.extend({"t": "text", "s": line, "h": 2, "color": "red", "bold": True}
-                     for line in wrap_lines("Note: " + str(item["notes"]), 3))
+        lines.extend({"t": "text", "s": line, "size": 2, "color": red, "bold": True}
+                     for line in wrap_lines("Note: " + str(item["notes"]), 1, 21))
     return lines
 
 
@@ -319,23 +322,25 @@ def station_doc(order, station):
     phone = order.get("customerPhone") if isinstance(order.get("customerPhone"), str) else ""
     doc = [
         {"t": "text", "s": f"ORDER #{order.get('number', '')}",
-         "align": "center", "bold": True, "size": 2},
+         "align": "center", "bold": True, "size": 3},
         {"t": "text", "s": "*** KITCHEN ***" if station == "kitchen" else "*** BAR ***",
-         "align": "center", "bold": True},
-        {"t": "text", "s": f"{type_label(order)}  {order.get('customerName') or ''}"},
+         "align": "center", "bold": True, "size": 2},
+        {"t": "text", "s": f"{type_label(order)}  {order.get('customerName') or ''}",
+         "bold": True, "h": 2},
     ]
     if phone:
-        doc.append({"t": "text", "s": f"Phone: {phone}"})
-    doc.append({"t": "text", "s": print_when(order)})
+        doc.append({"t": "text", "s": f"Phone: {phone}", "h": 2})
+    doc.append({"t": "text", "s": print_when(order), "h": 2})
     if order.get("source") != "pos":
         pickup = order.get("pickupTime") if isinstance(order.get("pickupTime"), str) else ""
         doc.append({"t": "text", "s": f"ONLINE ORDER - Pickup {pickup}" if pickup else "ONLINE ORDER",
-                    "align": "center", "bold": True, "h": 2, "color": "red"})
+                    "align": "center", "bold": True, "h": 2,
+                    "color": "red" if station == "kitchen" else None})
     if employee:
         doc.append({"t": "text", "s": "Server: " + employee})
     doc.append({"t": "text", "s": divider()})
     for item in items:
-        doc.extend(plain_item_lines(item))
+        doc.extend(plain_item_lines(item, station))
     doc.extend([{"t": "text", "s": divider()}, {"t": "blank", "n": 2}, {"t": "cut"}])
     return doc
 
