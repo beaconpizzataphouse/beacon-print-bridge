@@ -226,8 +226,10 @@ def plain_item_lines(item, station="kitchen", sides=None):
     # columns, so wrap at 21.
     red = "red" if station == "kitchen" else None
     lines = []
-    size = " " + str(item["size"]) if item.get("size") else ""
-    name = f"{item.get('qty', 1)}x {item.get('name', 'Item')}{size}"
+    # Size first: '1x 12" Classic Pepperoni' — crew grabs the right
+    # dough before reading the rest.
+    size = str(item["size"]) + " " if item.get("size") else ""
+    name = f"{item.get('qty', 1)}x {size}{item.get('name', 'Item')}"
     lines.extend({"t": "text", "s": line, "size": 2, "bold": True}
                  for line in wrap_lines(name, 0, 21))
     detail, item_sides = split_side_detail(item_detail(item))
@@ -236,8 +238,12 @@ def plain_item_lines(item, station="kitchen", sides=None):
     elif item_sides:
         detail = " · ".join(part for part in [detail, *item_sides] if part)
     if detail:
-        lines.extend({"t": "text", "s": line, "size": 2, "color": red}
-                     for line in wrap_lines(detail, 1, 21))
+        # Whole:/Left:/Right: each start on their own line so a
+        # half-and-half reads at a glance.
+        segments = re.split(r"[;.]\s+(?=(?:Whole|Left|Right):)", detail)
+        for segment in segments:
+            lines.extend({"t": "text", "s": line, "size": 2, "color": red}
+                         for line in wrap_lines(segment, 1, 21))
     if item.get("notes"):
         lines.extend({"t": "text", "s": line, "size": 2, "color": red, "bold": True}
                      for line in wrap_lines("Note: " + str(item["notes"]), 1, 21))
@@ -834,6 +840,12 @@ def main(argv=None):
                  "priceCents": 2056, "detail": "Side sauce: Ranch \u00d72",
                  "mods": [{"name": "Ranch", "priceCents": 104}],
                  "notes": "extra crispy", "category": "pizza"},
+                {"name": "Build Your Own", "size": "16\u2033", "qty": 1,
+                 "priceCents": 2599,
+                 "detail": ("Left: Pepperoni, Mushrooms; "
+                            "Right: Sausage, Onions \u00b7 "
+                            "Side sauce: Blue Cheese"),
+                 "mods": [], "notes": "", "category": "pizza"},
                 {"name": "Caesar Salad", "size": "", "qty": 1,
                  "priceCents": 1099, "detail": "No croutons",
                  "mods": [], "notes": "", "category": "salad"},

@@ -54,8 +54,9 @@ def pos_order(number=101, minutes_ago=1, drinks=True):
 def online_order():
     order = pos_order(number=102)
     order["orderId"] = "web-device-102"
-    del order["source"]
+    order["source"] = "online"
     order["paymentId"] = "pay_test"
+    order["pickupTime"] = "6:30 PM"
     return order
 
 
@@ -110,12 +111,23 @@ class BridgeTests(unittest.TestCase):
         b.poll_once()
         self.assertEqual([s for s, _ in self.sent], ["front", "kitchen"])
 
-    def test_online_order_never_prints(self):
+    def test_online_order_prints_kitchen_and_bar_only(self):
         b = self.make_bridge([[], [online_order()]])
         b.poll_once()
         summary = b.poll_once()
-        self.assertEqual(summary["ignored"], 1)
-        self.assertEqual(self.sent, [])
+        self.assertEqual(summary["printed"], 2)
+        self.assertEqual([s for s, _ in self.sent], ["kitchen", "bar"])
+        # No front receipt for a prepaid online order.
+        self.assertNotIn("front", [s for s, _ in self.sent])
+
+    def test_legacy_online_order_without_source_prints_kitchen(self):
+        order = online_order()
+        del order["source"]
+        b = self.make_bridge([[], [order]])
+        b.poll_once()
+        summary = b.poll_once()
+        self.assertEqual(summary["printed"], 2)
+        self.assertEqual([s for s, _ in self.sent], ["kitchen", "bar"])
 
     def test_stale_pos_order_ignored(self):
         b = self.make_bridge([[], [pos_order(minutes_ago=121)]])
@@ -165,11 +177,11 @@ class BridgeTests(unittest.TestCase):
         order = pos_order()
         kitchen = bridge.doc_to_text(bridge.station_doc(order, "kitchen"))
         self.assertIn("*** KITCHEN ***", kitchen)
-        self.assertIn("1x Pepperoni Pizza", kitchen)
+        self.assertIn('1x 16" Pepperoni', kitchen)
         self.assertIn("Server: Bernie", kitchen)
         bar = bridge.doc_to_text(bridge.station_doc(order, "bar"))
         self.assertIn("*** BAR ***", bar)
-        self.assertIn("2x Coors Light", bar)
+        self.assertIn("2x Pint Coors Light", bar)
         self.assertNotIn("Pepperoni Pizza", bar)
 
     def test_send_to_printer_uses_mock_socket(self):
