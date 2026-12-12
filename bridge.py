@@ -28,6 +28,7 @@ import base64
 import json
 import logging
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -196,19 +197,44 @@ def item_detail(item):
     return "+ " + ", ".join(names) if names else ""
 
 
-def plain_item_lines(item, station="kitchen"):
+def split_side_detail(detail):
+    """Split item detail into (inline detail, [side segments]).
+
+    Side sauces have nothing to do with making the item, so the kitchen
+    ticket collects them at the very bottom under SIDES instead of
+    inline under the pizza next to cooking notes like "extra crispy".
+    """
+    sides = []
+
+    def grab(match):
+        sides.append(match.group(0).strip())
+        return ""
+
+    inline = re.sub(r"Side sauces?:[^·.]*", grab, str(detail or ""), flags=re.I)
+    inline = re.sub(r"\s*·\s*·\s*", " · ", inline)
+    inline = re.sub(r"\.\s*\.", ".", inline)
+    inline = re.sub(r"\s{2,}", " ", inline).strip(" ·.")
+    return inline, sides
+
+
+def plain_item_lines(item, station="kitchen", sides=None):
     # Kitchen/bar ticket lines, large print for readability across the
-    # kitchen: item name double-size bold; modifiers/sides (detail) and
+    # kitchen: item name double-size bold; modifiers (detail) and
     # special notes double-size and red (kitchen two-color ribbon only)
-    # so the crew can't miss them. Double-width halves the columns, so
-    # wrap at 21.
+    # so the crew can't miss them. Side sauces are collected into
+    # `sides` for the bottom SIDES section. Double-width halves the
+    # columns, so wrap at 21.
     red = "red" if station == "kitchen" else None
     lines = []
     size = " " + str(item["size"]) if item.get("size") else ""
     name = f"{item.get('qty', 1)}x {item.get('name', 'Item')}{size}"
     lines.extend({"t": "text", "s": line, "size": 2, "bold": True}
                  for line in wrap_lines(name, 0, 21))
-    detail = item_detail(item)
+    detail, item_sides = split_side_detail(item_detail(item))
+    if sides is not None:
+        sides.extend(item_sides)
+    elif item_sides:
+        detail = " · ".join(part for part in [detail, *item_sides] if part)
     if detail:
         lines.extend({"t": "text", "s": line, "size": 2, "color": red}
                      for line in wrap_lines(detail, 1, 21))
@@ -339,8 +365,18 @@ def station_doc(order, station):
     if employee:
         doc.append({"t": "text", "s": "Server: " + employee})
     doc.append({"t": "text", "s": divider()})
+    sides = []
     for item in items:
-        doc.extend(plain_item_lines(item, station))
+        doc.extend(plain_item_lines(item, station, sides))
+    if sides:
+        # Sides at the very bottom, away from cooking instructions.
+        doc.append({"t": "text", "s": divider()})
+        doc.append({"t": "text", "s": "*** SIDES ***",
+                    "align": "center", "bold": True, "size": 2})
+        for side in sides:
+            doc.extend({"t": "text", "s": line, "size": 2,
+                        "color": "red" if station == "kitchen" else None}
+                       for line in wrap_lines(side, 1, 21))
     doc.extend([{"t": "text", "s": divider()}, {"t": "blank", "n": 2}, {"t": "cut"}])
     return doc
 
