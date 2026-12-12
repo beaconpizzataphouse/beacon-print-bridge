@@ -489,7 +489,13 @@ def is_always_ignored(order):
 def fetch_orders(cfg, since_iso):
     query = urllib.parse.urlencode({"since": since_iso})
     url = cfg["worker_base_url"].rstrip("/") + "/orders?" + query
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    # Cloudflare 403s the default Python-urllib User-Agent, which made
+    # every poll fail with "HTTP Error 403: Forbidden" and no order
+    # ever printed. A named User-Agent passes.
+    request = urllib.request.Request(url, headers={
+        "Accept": "application/json",
+        "User-Agent": "BeaconPrintBridge/1.0",
+    })
     with urllib.request.urlopen(request, timeout=cfg["http_timeout_seconds"]) as response:
         payload = json.loads(response.read().decode("utf-8"))
     if not payload.get("ok") or not isinstance(payload.get("orders"), list):
