@@ -575,6 +575,9 @@ def doc_to_raster(doc):
                                     row[x >> 3] |= 1 << (7 - (x & 7))
                 rows.append(row)
     out = bytearray(b"\x1b*rA")  # enter raster mode
+    # Page length 0 = continuous. Without it the FF cut feeds to
+    # the default page length, leaving a long blank tail.
+    out += b"\x1b*rP0\x00"
     for row in rows:
         out += bytes((0x62, RASTER_FULL_BYTES & 0xFF, RASTER_FULL_BYTES >> 8))
         out += row
